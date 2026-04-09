@@ -13,7 +13,7 @@ create table if not exists public.profiles (
   id          uuid primary key references auth.users(id) on delete cascade,
   full_name   text,
   avatar_url  text,
-  role        text not null default 'aluno' check (role in ('admin', 'academico', 'aluno')),
+  role        text not null default 'aluno' check (role in ('admin', 'academico', 'aluno', 'secretaria')),
   created_at  timestamptz not null default now()
 );
 
@@ -101,6 +101,8 @@ create table if not exists public.works (
   status        text not null default 'pending'
                   check (status in ('pending','in_progress','review','delivered','cancelled')),
   price         numeric(10,2) default 0,
+  fee_10_paid   boolean not null default false,  -- Taxa de secretaria (10% do valor) paga?
+  academic_id   uuid references auth.users(id) on delete set null,  -- Acadêmico responsável
   created_at    timestamptz not null default now()
 );
 
@@ -244,3 +246,78 @@ create index if not exists idx_works_status on public.works(status);
 create index if not exists idx_works_delivery_date on public.works(delivery_date);
 create index if not exists idx_payments_work_id on public.payments(work_id);
 create index if not exists idx_files_work_id on public.files(work_id);
+create index if not exists idx_works_fee_10_paid on public.works(fee_10_paid);
+create index if not exists idx_works_academic_id on public.works(academic_id);
+
+-- Para adicionar em um banco existente, execute:
+-- ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_role_check;
+-- ALTER TABLE public.profiles ADD CONSTRAINT profiles_role_check CHECK (role IN ('admin', 'academico', 'aluno', 'secretaria'));
+-- ALTER TABLE public.works ADD COLUMN IF NOT EXISTS fee_10_paid boolean NOT NULL DEFAULT false;
+-- ALTER TABLE public.works ADD COLUMN IF NOT EXISTS academic_id uuid REFERENCES auth.users(id) ON DELETE SET NULL;
+-- CREATE INDEX IF NOT EXISTS idx_works_academic_id ON public.works(academic_id);
+
+-- ============================================================
+-- MIGRAÇÃO: Novos campos em students + tabela student_institutions
+-- Execute no SQL Editor do Supabase
+-- ============================================================
+
+-- Novos campos na tabela students (faculdade principal)
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS ava_login         text;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS ava_password      text;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS professor_regente  text;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS professor_mediador text;
+
+-- ============================================================
+-- TABELA: student_institutions (para alunos em múltiplas faculdades)
+-- ============================================================
+create table if not exists public.student_institutions (
+  id                  uuid primary key default gen_random_uuid(),
+  student_id          uuid not null references public.students(id) on delete cascade,
+  institution_name    text not null,
+  course              text,
+  ava_login           text,
+  ava_password        text,
+  professor_regente   text,
+  professor_mediador  text,
+  created_at          timestamptz not null default now()
+);
+
+alter table public.student_institutions enable row level security;
+
+-- RLS via join com students (segurança herdada do user_id do aluno)
+create policy "student_institutions_select" on public.student_institutions
+  for select using (
+    exists (select 1 from public.students s
+            where s.id = student_institutions.student_id
+              and s.user_id = auth.uid())
+  );
+
+create policy "student_institutions_insert" on public.student_institutions
+  for insert with check (
+    exists (select 1 from public.students s
+            where s.id = student_institutions.student_id
+              and s.user_id = auth.uid())
+  );
+
+create policy "student_institutions_update" on public.student_institutions
+  for update using (
+    exists (select 1 from public.students s
+            where s.id = student_institutions.student_id
+              and s.user_id = auth.uid())
+  );
+
+create policy "student_institutions_delete" on public.student_institutions
+  for delete using (
+    exists (select 1 from public.students s
+            where s.id = student_institutions.student_id
+              and s.user_id = auth.uid())
+  );
+
+create index if not exists idx_student_institutions_student_id on public.student_institutions(student_id);
+
+-- ============================================================
+-- MIGRAÇÃO: Campo de arquivamento em works
+-- Execute no SQL Editor do Supabase
+-- ============================================================
+ALTER TABLE public.works ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS idx_works_archived ON public.works(archived);

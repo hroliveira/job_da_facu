@@ -157,6 +157,62 @@ export async function renderTeam(container) {
     window.openModal('Adicionar Novo Membro', html, footerHtml);
   };
 
+  window.viewMemberDetails = (userId) => {
+    const member = state.members.find(m => m.id === userId);
+    if (!member) return;
+    
+    const name = member.full_name || 'Usuário Não Nomeado';
+    const emailStr = member.email || '— Mantenido Privado —';
+    const roleMap = ROLE_MAP[member.role] || ROLE_MAP['aluno'];
+    const worksText = member.activeWorks > 0 ? `${member.activeWorks} obras ativas` : `Nenhuma obra ativa`;
+    const joinedAt = member.created_at ? new Date(member.created_at).toLocaleDateString('pt-BR') : 'Data não disponível';
+
+    const html = `
+      <div class="space-y-4">
+        <div class="flex items-center gap-4 border-b border-slate-100 pb-4">
+          <div class="w-16 h-16 rounded-full flex shrink-0 items-center justify-center font-bold text-xl bg-slate-100 text-slate-600">
+            ${getInitials(name)}
+          </div>
+          <div>
+            <h3 class="text-lg font-bold text-slate-900">${name}</h3>
+            <p class="text-sm text-slate-500">${emailStr}</p>
+          </div>
+        </div>
+        
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Papel / Perfil</p>
+            <span class="px-2.5 py-1 ${roleMap.color} text-[11px] font-bold rounded-full uppercase tracking-tight whitespace-nowrap inline-block">
+              ${roleMap.label}
+            </span>
+          </div>
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Obras Ativas</p>
+            <p class="text-sm font-medium text-slate-900">${worksText}</p>
+          </div>
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 col-span-2">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Email</p>
+            <p class="text-sm font-medium text-slate-900">${emailStr}</p>
+          </div>
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 col-span-2">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">ID do Membro</p>
+            <p class="text-sm font-mono text-slate-700 break-all">${member.id}</p>
+          </div>
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 col-span-2">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Data de Criação</p>
+            <p class="text-sm font-medium text-slate-900">${joinedAt}</p>
+          </div>
+        </div>
+      </div>
+    `;
+    
+    const footerHtml = `
+      <button onclick="closeModal()" class="px-5 py-2 text-sm font-semibold border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-600 w-full">Fechar</button>
+    `;
+    
+    window.openModal('Detalhes do Membro', html, footerHtml);
+  };
+
   window.submitCreateMember = async () => {
     const form = document.getElementById('create-member-form');
     if (!form.reportValidity()) return;
@@ -281,7 +337,7 @@ function renderTable(container) {
              </div>
              <div class="min-w-0">
                <p class="font-semibold text-sm text-slate-900 truncate">${name}</p>
-               <p class="text-xs text-slate-500 truncate mt-0.5">Membro ID: ...${member.id.substring( member.id.length - 6 )}</p>
+               <p class="text-xs text-slate-500 truncate mt-0.5">${emailStr}</p>
              </div>
           </div>
         </td>
@@ -299,18 +355,21 @@ function renderTable(container) {
           </div>
         </td>
         <td class="px-6 py-4 text-right">
+          <div class="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-nowrap items-center">
+            <button onclick="viewMemberDetails('${member.id}')" class="p-1.5 text-slate-400 hover:text-blue-500 transition-colors hover:bg-blue-50 rounded-lg" title="Visualizar Perfil">
+              <span class="material-symbols-outlined text-lg">visibility</span>
+            </button>
           ${canEdit ? `
-             <div class="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-               <button onclick="changeMemberRole('${member.id}', '${name}', '${member.role}')" class="p-1.5 text-slate-400 hover:text-primary transition-colors hover:bg-slate-100 rounded-lg" title="Mudar Papel">
-                 <span class="material-symbols-outlined text-lg">admin_panel_settings</span>
-               </button>
-               <button onclick="deleteMemberRequest('${member.id}', '${name}')" class="p-1.5 text-slate-400 hover:text-rose-500 transition-colors hover:bg-rose-50 rounded-lg" title="Excluir Perfil">
-                 <span class="material-symbols-outlined text-lg">delete</span>
-               </button>
-             </div>
+            <button onclick="changeMemberRole('${member.id}', '${name}', '${member.role}')" class="p-1.5 text-slate-400 hover:text-primary transition-colors hover:bg-slate-100 rounded-lg" title="Mudar Papel">
+              <span class="material-symbols-outlined text-lg">admin_panel_settings</span>
+            </button>
+            <button onclick="deleteMemberRequest('${member.id}', '${name}')" class="p-1.5 text-slate-400 hover:text-rose-500 transition-colors hover:bg-rose-50 rounded-lg" title="Excluir Perfil">
+              <span class="material-symbols-outlined text-lg">delete</span>
+            </button>
           ` : `
-            <span class="text-xs text-slate-400 font-medium px-2 py-1 bg-slate-50 rounded truncate max-w-[80px] inline-block">Limitado</span>
+            <span class="text-xs text-slate-400 font-medium px-2 py-1 bg-slate-50 rounded truncate max-w-[80px]">Limitado</span>
           `}
+          </div>
         </td>
       </tr>
     `;

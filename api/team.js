@@ -39,8 +39,35 @@ router.get('/', async (req, res) => {
 
     if (error) throw error;
     
+    // Check if requester is admin to fetch emails
+    let authUsers = [];
+    try {
+      const { data: callerProfile } = await req.supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', req.user.id)
+        .single();
+        
+      if (callerProfile?.role === 'admin') {
+         const supabaseAdmin = getAdminClient();
+         // Fetch auth users (using default perPage: 1000 to ensure we get most team members)
+         const { data: authData } = await supabaseAdmin.auth.admin.listUsers({ perPage: 1000 });
+         if (authData && authData.users) {
+           authUsers = authData.users;
+         }
+      }
+    } catch (err) {
+      console.warn("Could not fetch auth users for team list:", err.message);
+    }
+    
     // Obter count de works por student/user_id se for academico ou aluno
     const usersWithStats = await Promise.all(team.map(async (member) => {
+      // Inject email if authUsers were fetched
+      if (authUsers.length > 0) {
+         const match = authUsers.find(u => u.id === member.id);
+         if (match) member.email = match.email;
+      }
+      
       let activeWorks = 0;
       if (member.role === 'academico') {
          // Obras vinculadas a este user_id que não estão entregues ou canceladas
@@ -95,7 +122,7 @@ router.patch('/:id/role', async (req, res) => {
       return res.status(403).json({ error: 'Apenas administradores podem alterar perfis.' });
     }
 
-    if (!['admin', 'academico', 'aluno'].includes(role)) {
+    if (!['admin', 'academico', 'aluno', 'secretaria'].includes(role)) {
       return res.status(400).json({ error: 'Role inválida.' });
     }
 
@@ -156,8 +183,8 @@ router.post('/', async (req, res) => {
     }
 
     // Validação de Role
-    if (!['admin', 'academico'].includes(role)) {
-      return res.status(400).json({ error: 'Perfis suportados para criação via equipe: admin ou academico.' });
+    if (!['admin', 'academico', 'secretaria'].includes(role)) {
+      return res.status(400).json({ error: 'Perfis suportados para criação via equipe: admin, academico ou secretaria.' });
     }
 
     // 1) Checar se o requisitante é admin

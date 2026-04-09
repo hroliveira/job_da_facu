@@ -4,12 +4,16 @@
 import { listAllPayments, createPayment, updatePaymentStatus, deletePayment,
          getTotalRevenue, getPendingTotal, getPaidWorksCount, getRevenueByMonth } from '../services/paymentService.js';
 import { listAllFiles, uploadFile, getDownloadUrl, deleteFile } from '../services/fileService.js';
-import { listWorks } from '../services/workService.js';
+import { listWorks, getSecretaryFeeReport, updateFee10Paid, getMyWorks } from '../services/workService.js';
+
 import { getLastNMonths, formatDate } from '../utils/dateHelpers.js';
 import { getPaymentBadgeHTML, getFileIcon } from '../utils/statusHelpers.js';
 import { formatMoney, loadingHTML, emptyHTML, inputClass, labelHTML, avatarHTML } from '../utils/uiHelpers.js';
 
 export async function renderFinance(container) {
+  const role = window.currentRole || 'admin';
+  const isAcademico = role === 'academico';
+
   container.innerHTML = `
     <div class="p-8 space-y-8 max-w-7xl mx-auto">
       <div id="fin-stats">${loadingHTML('Carregando finanças...')}</div>
@@ -17,6 +21,7 @@ export async function renderFinance(container) {
         <div id="fin-chart" class="lg:col-span-2">${loadingHTML()}</div>
         <div id="fin-recent">${loadingHTML()}</div>
       </div>
+      ${!isAcademico ? `<div id="fin-secretary-fee">${loadingHTML('Carregando taxa de secretaria...')}</div>` : '<div id="fin-secretary-fee"></div>'}
       <div id="fin-files">${loadingHTML('Carregando arquivos...')}</div>
     </div>`;
 
@@ -24,16 +29,51 @@ export async function renderFinance(container) {
 
   try {
     const months = getLastNMonths(6);
-    const [totalRev, pendingTotal, paidCount, chartData, paymentsResult, filesResult] = await Promise.all([
+
+    if (isAcademico) {
+      // Acadêmico: filtrar apenas seus trabalhos e pagamentos
+      const myWorks = await getMyWorks();
+      const workIds = myWorks.map(w => w.id);
+      const allPayments = workIds.length > 0
+        ? await listAllPayments({ limit: 200 })
+        : { data: [], count: 0 };
+
+      // Filtrar pagamentos dos seus works
+      const myPayments = (allPayments.data || []).filter(p => workIds.includes(p.work_id));
+      const recentPayments = myPayments.slice(0, 5);
+      const totalRev   = myPayments.filter(p => p.status === 'paid').reduce((s, p) => s + (p.amount || 0), 0);
+      const pendingTot = myPayments.filter(p => p.status !== 'paid').reduce((s, p) => s + (p.amount || 0), 0);
+      const paidCount  = myWorks.filter(w => w.status === 'delivered').length;
+
+      // Receita por mês (baseado nos seus pagamentos)
+      const chartData = months.map(m => {
+        const rev = myPayments
+          .filter(p => p.status === 'paid' && p.payment_date?.startsWith(`${m.year}-${String(m.month).padStart(2,'0')}`))
+          .reduce((s, p) => s + (p.amount || 0), 0);
+        return { ...m, revenue: rev };
+      });
+
+      renderStats(totalRev, pendingTot, paidCount, chartData);
+      renderChart(chartData, months);
+      renderRecentPayments(recentPayments);
+      document.getElementById('fin-secretary-fee').innerHTML = '';
+      renderFilesSection([], 0);
+      return;
+    }
+
+    // Admin / Secretaria: dados completos
+    const [totalRev, pendingTotal, paidCount, chartData, paymentsResult, filesResult, feeReport] = await Promise.all([
       getTotalRevenue(), getPendingTotal(), getPaidWorksCount(),
       getRevenueByMonth(months),
       listAllPayments({ limit: 5 }),
       listAllFiles({ limit: 20 }),
+      getSecretaryFeeReport(),
     ]);
 
     renderStats(totalRev, pendingTotal, paidCount, chartData);
     renderChart(chartData, months);
     renderRecentPayments(paymentsResult.data);
+    renderSecretaryFeeSection(feeReport);
     renderFilesSection(filesResult.data, filesResult.count);
   } catch(e) {
     container.innerHTML = `<div class="p-8 text-rose-500">Erro: ${e.message}</div>`;
@@ -122,7 +162,132 @@ function renderRecentPayments(payments) {
     </div>`;
 }
 
+function renderSecretaryFeeSection(feeData) {
+  const total   = feeData.reduce((s, w) => s + (w.price * 0.1), 0);
+  const paid    = feeData.filter(w => w.fee_10_paid).reduce((s, w) => s + (w.price * 0.1), 0);
+  const pending = total - paid;
+
+  // estado de filtro local
+  let activeFilter = 'all';
+
+  const render = (filter) => {
+    activeFilter = filter;
+    const filtered = filter === 'all' ? feeData
+      : filter === 'paid'    ? feeData.filter(w => w.fee_10_paid)
+      : feeData.filter(w => !w.fee_10_paid);
+
+    const rows = filtered.length === 0
+      ? `<tr><td colspan="4" class="px-6 py-12 text-center text-slate-400">Nenhum registro encontrado.</td></tr>`
+      : filtered.map(w => {
+          const student   = w.students?.name || '—';
+          const feeVal    = w.price * 0.1;
+          const isPaid    = !!w.fee_10_paid;
+          const isExempt  = w.user_id && w.academic_id && w.user_id === w.academic_id;
+          const badgeCls  = isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700';
+          const badgeTxt  = isPaid ? (isExempt ? 'Isento' : 'Pago') : 'Pendente';
+          const btnTxt    = isPaid ? (isExempt ? 'Desfazer' : 'Desfazer') : 'Marcar como Pago';
+          const btnCls    = isPaid
+            ? 'text-xs font-semibold text-slate-400 hover:text-amber-600 transition-colors'
+            : 'text-xs font-semibold text-primary hover:text-blue-700 transition-colors';
+          return `<tr class="hover:bg-slate-50/50 transition-colors">
+            <td class="px-6 py-4">
+              <div class="flex items-center gap-2">
+                ${avatarHTML(student, 'size-7', 'text-[11px]')}
+                <span class="text-sm text-slate-700">${student}</span>
+              </div>
+            </td>
+            <td class="px-6 py-4 text-sm font-medium text-slate-900 max-w-[220px] truncate">${w.title}</td>
+            <td class="px-6 py-4">
+              <span class="text-sm font-bold text-slate-800">${formatMoney(feeVal)}</span>
+              <span class="text-[10px] text-slate-400 ml-1">(10% de ${formatMoney(w.price)})</span>
+            </td>
+            <td class="px-6 py-4">
+              <div class="flex items-center gap-3">
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${badgeCls}">${badgeTxt}</span>
+                <button onclick="toggleSecretaryFee('${w.id}', ${isPaid})" class="${btnCls}">${btnTxt}</button>
+              </div>
+            </td>
+          </tr>`;
+        }).join('');
+
+    const filterBtn = (val, label) => {
+      const active = activeFilter === val;
+      return `<button onclick="secretaryFeeFilter('${val}')"
+        class="px-3 py-1 text-xs font-bold rounded-full transition-colors ${active ? 'bg-primary text-white' : 'text-slate-500 hover:bg-slate-100'}">${label}</button>`;
+    };
+
+    document.getElementById('fin-secretary-fee').innerHTML = `
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-6 border-b border-slate-100 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold flex items-center gap-2">
+              <span class="material-symbols-outlined text-xl text-indigo-500">account_balance</span>
+              Taxa de Secretaria (10%)
+            </h3>
+            <p class="text-sm text-slate-500 mt-0.5">Controle dos repasses de 10% para a secretaria por trabalho.</p>
+          </div>
+          <div class="flex gap-4 flex-wrap">
+            <div class="text-center">
+              <p class="text-[10px] font-bold uppercase text-slate-400 mb-0.5">Total Reservado</p>
+              <p class="text-lg font-bold text-slate-800">${formatMoney(total)}</p>
+            </div>
+            <div class="h-8 w-px bg-slate-200 self-center hidden sm:block"></div>
+            <div class="text-center">
+              <p class="text-[10px] font-bold uppercase text-emerald-500 mb-0.5">Pago</p>
+              <p class="text-lg font-bold text-emerald-600">${formatMoney(paid)}</p>
+            </div>
+            <div class="h-8 w-px bg-slate-200 self-center hidden sm:block"></div>
+            <div class="text-center">
+              <p class="text-[10px] font-bold uppercase text-amber-500 mb-0.5">Pendente</p>
+              <p class="text-lg font-bold text-amber-600">${formatMoney(pending)}</p>
+            </div>
+          </div>
+        </div>
+        <div class="px-6 py-3 bg-slate-50/50 border-b border-slate-100 flex items-center gap-2">
+          ${filterBtn('all', 'Todos')}
+          ${filterBtn('pending', 'Pendente')}
+          ${filterBtn('paid', 'Pago')}
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead><tr class="bg-slate-50/50 text-slate-500 uppercase text-[10px] tracking-widest font-bold">
+              <th class="px-6 py-4">Aluno</th>
+              <th class="px-6 py-4">Trabalho</th>
+              <th class="px-6 py-4">Taxa (10%)</th>
+              <th class="px-6 py-4">Status</th>
+            </tr></thead>
+            <tbody class="divide-y divide-slate-100" id="fee-table-body">${rows}</tbody>
+          </table>
+        </div>
+        ${filtered.length === 0 && filter === 'all' && feeData.length === 0
+          ? `<div class="p-8 text-center text-slate-400 text-sm">Nenhum trabalho com valor cadastrado ainda.</div>` : ''}
+      </div>`;
+
+    // Registrar handlers
+    window.secretaryFeeFilter = (f) => render(f);
+
+    window.toggleSecretaryFee = async (workId, currentPaid) => {
+      try {
+        await updateFee10Paid(workId, !currentPaid);
+        // Atualizar dado local
+        const idx = feeData.findIndex(w => w.id === workId);
+        if (idx !== -1) feeData[idx].fee_10_paid = !currentPaid;
+        const newPaid = !currentPaid;
+        // Recalcular totais
+        const newTotal   = feeData.reduce((s, w) => s + (w.price * 0.1), 0);
+        const newPaidSum = feeData.filter(w => w.fee_10_paid).reduce((s, w) => s + (w.price * 0.1), 0);
+        const newPending = newTotal - newPaidSum;
+        showToast(newPaid ? 'Taxa marcada como paga!' : 'Taxa marcada como pendente.', 'success');
+        render(activeFilter); // re-render com filtro atual
+      } catch(e) { showToast(e.message, 'error'); }
+    };
+  };
+
+  render('all');
+}
+
 function renderFilesSection(files, total) {
+
   const rows = files.length === 0
     ? `<tr><td colspan="5" class="px-6 py-12 text-center text-slate-400">Nenhum arquivo enviado ainda.</td></tr>`
     : files.map(f => {

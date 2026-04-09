@@ -37,6 +37,17 @@ export async function signOut() {
 }
 
 /**
+ * Solicita a redefinição de senha para um email
+ * @param {string} email
+ */
+export async function resetPassword(email) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin + '/reset-password.html',
+  });
+  if (error) throw error;
+}
+
+/**
  * Retorna a sessão atual (ou null)
  */
 export async function getSession() {

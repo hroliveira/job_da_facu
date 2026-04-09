@@ -92,6 +92,14 @@
             </div>
           </div>
           <div id="login-error" class="hidden text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-lg"></div>
+          <div id="login-success" class="hidden text-xs font-medium text-emerald-600 bg-emerald-50 px-3 py-2 rounded-lg"></div>
+          
+          <div class="flex items-center justify-end">
+            <button type="button" onclick="handleForgotPassword()" class="text-xs font-semibold text-primary hover:text-blue-600 transition-colors">
+              Esqueceu a senha?
+            </button>
+          </div>
+
           <button type="submit" id="btn-login"
             class="w-full bg-primary hover:bg-blue-600 text-white font-bold py-3 rounded-xl transition-all shadow-lg shadow-primary/30 flex items-center justify-center gap-2 text-sm">
             <span class="material-symbols-outlined text-lg">login</span>
@@ -147,7 +155,7 @@
   </div>
 
   <script type="module">
-    import { signIn, signUp, getSession, onAuthStateChange } from './src/services/authService.js';
+    import { signIn, signUp, getSession, onAuthStateChange, resetPassword } from './src/services/authService.js';
 
     // Trata o callback de confirmação de email (#access_token na URL)
     // O SDK do Supabase processa o hash de forma assíncrona e dispara onAuthStateChange
@@ -187,7 +195,9 @@
     window.handleLogin = async function(e) {
       e.preventDefault();
       const errEl = document.getElementById('login-error');
+      const sucEl = document.getElementById('login-success');
       errEl.classList.add('hidden');
+      sucEl.classList.add('hidden');
       setLoading('btn-login', true);
       try {
         const email    = document.getElementById('login-email').value;
@@ -197,6 +207,33 @@
       } catch (err) {
         errEl.textContent = err.message === 'Invalid login credentials'
           ? 'Email ou senha incorretos.' : err.message;
+        errEl.classList.remove('hidden');
+      } finally {
+        setLoading('btn-login', false);
+      }
+    };
+
+    window.handleForgotPassword = async function() {
+      const email = document.getElementById('login-email').value;
+      const errEl = document.getElementById('login-error');
+      const sucEl = document.getElementById('login-success');
+      
+      errEl.classList.add('hidden');
+      sucEl.classList.add('hidden');
+      
+      if (!email) {
+        errEl.textContent = 'Por favor, insira seu email para recuperar a senha.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      
+      setLoading('btn-login', true);
+      try {
+        await resetPassword(email);
+        sucEl.textContent = '✅ Email de recuperação enviado! Verifique sua caixa de entrada.';
+        sucEl.classList.remove('hidden');
+      } catch (err) {
+        errEl.textContent = 'Erro ao enviar email de recuperação: ' + err.message;
         errEl.classList.remove('hidden');
       } finally {
         setLoading('btn-login', false);
