@@ -7,6 +7,7 @@ import authRoutes from './auth.js';
 import dashboardRoutes from './dashboard.js';
 import filesRoutes from './files.js';
 import paymentsRoutes from './payments.js';
+import settingsRoutes from './settings.js';
 import studentsRoutes from './students.js';
 import teamRoutes from './team.js';
 import worksRoutes from './works.js';
@@ -34,5 +35,6 @@ router.use('/payments',  paymentsRoutes);
 router.use('/files',     filesRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/team',      teamRoutes);
+router.use('/settings',  settingsRoutes);
 
 export default router;

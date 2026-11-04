@@ -184,15 +184,19 @@
           <span class="material-symbols-outlined shrink-0">badge</span>
           <span class="sidebar-label">Equipe</span>
         </a>
-        <a class="sidebar-link" id="nav-settings" onclick="navigate('settings')">
-          <span class="material-symbols-outlined shrink-0">manage_accounts</span>
+        <a class="sidebar-link" id="nav-profile" onclick="navigate('profile')">
+          <span class="material-symbols-outlined shrink-0">person</span>
           <span class="sidebar-label">Perfil</span>
+        </a>
+        <a class="sidebar-link" id="nav-settings" onclick="navigate('settings')">
+          <span class="material-symbols-outlined shrink-0">settings</span>
+          <span class="sidebar-label">Configurações</span>
         </a>
       </nav>
 
       <div class="p-3 border-t border-slate-200 shrink-0">
         <div class="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50 cursor-pointer overflow-hidden"
-          id="user-info-sidebar">
+          id="user-info-sidebar" onclick="navigate('profile')">
           <div id="sidebar-avatar"
             class="size-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
             ?</div>
@@ -354,7 +358,7 @@
       const show = (id) => { const el = document.getElementById(id); if (el) el.style.display = ''; };
 
       // Por padrão, todos visíveis
-      ['nav-dashboard', 'nav-students', 'nav-works', 'nav-finance', 'nav-team', 'nav-settings', 'nav-meus-trabalhos'].forEach(show);
+      ['nav-dashboard', 'nav-students', 'nav-works', 'nav-finance', 'nav-team', 'nav-profile', 'nav-settings', 'nav-meus-trabalhos'].forEach(show);
 
       if (currentRole === 'admin') {
         // Admin vê tudo, ocultar apenas "Meus Trabalhos"
@@ -364,8 +368,10 @@
         hide('nav-team');
         hide('nav-meus-trabalhos');
       } else if (currentRole === 'academico') {
-        // Acadêmico: sem Equipe, sem Finanças global (só Meus Trabalhos mostra valor)
+        // Acadêmico: sem Equipe, sem Finanças global, sem Configurações globais
         hide('nav-team');
+        hide('nav-finance');
+        hide('nav-settings');
         hide('nav-meus-trabalhos'); // acadêmico usa kanban normal filtrado
       } else {
         // Aluno: somente Meus Trabalhos e Perfil
@@ -374,6 +380,7 @@
         hide('nav-works');
         hide('nav-finance');
         hide('nav-team');
+        hide('nav-settings');
       }
     }
 
@@ -417,7 +424,9 @@
           case 'works': module = await import('./src/views/works.js'); await module.renderWorks(container); break;
           case 'finance': module = await import('./src/views/finance.js'); await module.renderFinance(container); break;
           case 'team': module = await import('./src/views/team.js'); await module.renderTeam(container); break;
-          case 'settings': module = await import('./src/views/settings.js'); await module.renderSettings(container); break;
+          case 'profile': module = await import('./src/views/profile.js'); await module.renderProfile(container); break;
+          case 'settings':
+          case 'configuracoes': module = await import('./src/views/settings.js'); await module.renderSettings(container); break;
           case 'meus-trabalhos': module = await import('./src/views/meus-trabalhos.js'); await module.renderMeusTrabalhos(container); break;
           default: module = await import('./src/views/dashboard.js'); await module.renderDashboard(container);
         }

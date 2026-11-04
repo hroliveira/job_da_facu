@@ -2,6 +2,7 @@
 // workService.js — CRUD de trabalhos acadêmicos
 // ============================================================
 import { supabase } from './supabaseClient.js';
+import { getSecretaryFeePercentage } from './settingsService.js';
 
 /**
  * Lista trabalhos com filtros e paginação (exclui arquivados)
@@ -111,6 +112,15 @@ export async function createWork(workData) {
     payload.fee_10_paid = true;
     payload.academic_id = user.id;
   }
+
+  // Define o percentual da secretaria atual configurado caso não especificado (preserva histórico futuro)
+  if (payload.fee_percentage === undefined || payload.fee_percentage === null) {
+    try {
+      payload.fee_percentage = await getSecretaryFeePercentage();
+    } catch (_) {
+      payload.fee_percentage = 10;
+    }
+  }
   
   const { data, error } = await supabase
     .from('works')
@@ -205,7 +215,7 @@ export async function listArchivedWorks({ search = '' } = {}) {
 }
 
 /**
- * Atualiza o status do pagamento da taxa de secretaria (10%) de um trabalho
+ * Atualiza o status do pagamento da taxa de secretaria de um trabalho
  * @param {string} id - ID do trabalho
  * @param {boolean} paid - true = pago, false = pendente
  */
@@ -214,7 +224,7 @@ export async function updateFee10Paid(id, paid) {
 }
 
 /**
- * Retorna relatório de taxa de secretaria (10%) de todos os trabalhos com preço > 0
+ * Retorna relatório de taxa de secretaria de todos os trabalhos com preço > 0
  */
 export async function getSecretaryFeeReport() {
   const { data, error } = await supabase
@@ -224,6 +234,7 @@ export async function getSecretaryFeeReport() {
       title,
       price,
       fee_10_paid,
+      fee_percentage,
       status,
       academic_id,
       user_id,

@@ -3,14 +3,14 @@
 // GET    /api/works              — Listar (filters, paginate)
 // GET    /api/works/kanban       — Agrupado por status
 // GET    /api/works/deadlines    — Próximos prazos
-// GET    /api/works/fee-report   — Relatório de taxa de secretaria (10%)
+// GET    /api/works/fee-report   — Relatório de taxa de secretaria
 // GET    /api/works/mine         — Trabalhos do acadêmico logado (academic_id) ou do aluno
 // GET    /api/works/academics    — Lista acadêmicos disponíveis
 // GET    /api/works/:id          — Buscar por ID
 // POST   /api/works              — Criar
 // PUT    /api/works/:id          — Atualizar
 // PATCH  /api/works/:id/status   — Atualizar somente status
-// PATCH  /api/works/:id/fee      — Atualizar taxa de secretaria (10%) paga/pendente
+// PATCH  /api/works/:id/fee      — Atualizar taxa de secretaria paga/pendente
 // DELETE /api/works/:id          — Deletar
 // ============================================================
 import { Router } from 'express';
@@ -87,12 +87,12 @@ router.get('/deadlines', async (req, res) => {
   }
 });
 
-// GET /api/works/fee-report — Relatório de taxa de secretaria (10%)
+// GET /api/works/fee-report — Relatório de taxa de secretaria
 router.get('/fee-report', async (req, res) => {
   try {
     const { data, error } = await req.supabase
       .from('works')
-      .select('id, title, price, fee_10_paid, status, students(id, name)')
+      .select('id, title, price, fee_10_paid, fee_percentage, status, academic_id, user_id, students(id, name)')
       .gt('price', 0)
       .order('fee_10_paid', { ascending: true })
       .order('created_at', { ascending: false });
@@ -180,10 +180,10 @@ router.get('/:id', async (req, res) => {
 // POST /api/works
 router.post('/', async (req, res) => {
   try {
-    const { title, student_id, subject, type, description, delivery_date, status, price, academic_id, observations } = req.body;
+    const { title, student_id, subject, type, description, delivery_date, status, price, academic_id, observations, fee_percentage } = req.body;
     if (!title) return res.status(400).json({ error: 'Título é obrigatório.' });
 
-    // Verifica a role do criador para definir se a taxa de 10% se aplica (acadêmicos são isentos)
+    // Verifica a role do criador para definir se a taxa se aplica (acadêmicos são isentos)
     const { data: profile } = await req.supabase.from('profiles').select('role').eq('id', req.user.id).single();
     const isAcademico = profile?.role === 'academico';
     
@@ -191,12 +191,30 @@ router.post('/', async (req, res) => {
     const fee_10_paid = isAcademico ? true : false;
     const final_academic_id = isAcademico ? req.user.id : academic_id;
     
+    // Obter percentual da secretaria configurado se não especificado
+    let finalFeePercentage = 10;
+    if (fee_percentage !== undefined && fee_percentage !== null) {
+      finalFeePercentage = Number(fee_percentage);
+    } else {
+      try {
+        const { data: settingData } = await req.supabase
+          .from('system_settings')
+          .select('value')
+          .eq('key', 'secretary_fee_percentage')
+          .maybeSingle();
+        if (settingData && settingData.value !== undefined) {
+          finalFeePercentage = Number(settingData.value);
+        }
+      } catch (_) {}
+    }
+
     const { data, error } = await req.supabase
       .from('works')
       .insert({ 
         title, student_id, subject, type, description, delivery_date, 
         status, price, academic_id: final_academic_id, observations, user_id: req.user.id,
-        fee_10_paid 
+        fee_10_paid,
+        fee_percentage: isNaN(finalFeePercentage) ? 10 : finalFeePercentage
       })
       .select()
       .single();
@@ -210,11 +228,16 @@ router.post('/', async (req, res) => {
 // PUT /api/works/:id
 router.put('/:id', async (req, res) => {
   try {
-    const { title, student_id, subject, type, description, delivery_date, status, price, fee_10_paid, academic_id, observations } = req.body;
+    const { title, student_id, subject, type, description, delivery_date, status, price, fee_10_paid, fee_percentage, academic_id, observations } = req.body;
 
     // Verificar se o usuário pode editar este trabalho
     const { data: profile } = await req.supabase.from('profiles').select('role').eq('id', req.user.id).single();
     const role = profile?.role || 'aluno';
+
+    const updatePayload = { title, student_id, subject, type, description, delivery_date, status, price, observations };
+    if (fee_10_paid !== undefined) updatePayload.fee_10_paid = fee_10_paid;
+    if (fee_percentage !== undefined && fee_percentage !== null) updatePayload.fee_percentage = Number(fee_percentage);
+    if (academic_id !== undefined) updatePayload.academic_id = academic_id;
 
     if (role === 'academico') {
       // Acadêmico só pode editar trabalhos vinculados a ele
@@ -222,10 +245,9 @@ router.put('/:id', async (req, res) => {
       if (!work || work.academic_id !== req.user.id) {
         return res.status(403).json({ error: 'Você só pode editar trabalhos vinculados a você.' });
       }
-      // Agora Acadêmicos podem atualizar todos os campos do trabalho
       const { data, error } = await req.supabase
         .from('works')
-        .update({ title, student_id, subject, type, description, delivery_date, status, price, observations })
+        .update(updatePayload)
         .eq('id', req.params.id)
         .select()
         .single();
@@ -235,7 +257,7 @@ router.put('/:id', async (req, res) => {
 
     const { data, error } = await req.supabase
       .from('works')
-      .update({ title, student_id, subject, type, description, delivery_date, status, price, fee_10_paid, academic_id, observations })
+      .update(updatePayload)
       .eq('id', req.params.id)
       .select()
       .single();
@@ -265,7 +287,7 @@ router.patch('/:id/status', async (req, res) => {
   }
 });
 
-// PATCH /api/works/:id/fee — Atualizar taxa de secretaria (10%) paga/pendente
+// PATCH /api/works/:id/fee — Atualizar taxa de secretaria paga/pendente
 router.patch('/:id/fee', async (req, res) => {
   try {
     const { fee_10_paid } = req.body;

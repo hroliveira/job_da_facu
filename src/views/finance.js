@@ -5,6 +5,7 @@ import { listAllPayments, createPayment, updatePaymentStatus, deletePayment,
          getTotalRevenue, getPendingTotal, getPaidWorksCount, getRevenueByMonth } from '../services/paymentService.js';
 import { listAllFiles, uploadFile, getDownloadUrl, deleteFile } from '../services/fileService.js';
 import { listWorks, getSecretaryFeeReport, updateFee10Paid, getMyWorks } from '../services/workService.js';
+import { getSecretaryFeePercentage } from '../services/settingsService.js';
 
 import { getLastNMonths, formatDate } from '../utils/dateHelpers.js';
 import { getPaymentBadgeHTML, getFileIcon } from '../utils/statusHelpers.js';
@@ -62,18 +63,19 @@ export async function renderFinance(container) {
     }
 
     // Admin / Secretaria: dados completos
-    const [totalRev, pendingTotal, paidCount, chartData, paymentsResult, filesResult, feeReport] = await Promise.all([
+    const [totalRev, pendingTotal, paidCount, chartData, paymentsResult, filesResult, feeReport, currentFeePct] = await Promise.all([
       getTotalRevenue(), getPendingTotal(), getPaidWorksCount(),
       getRevenueByMonth(months),
       listAllPayments({ limit: 5 }),
       listAllFiles({ limit: 20 }),
       getSecretaryFeeReport(),
+      getSecretaryFeePercentage(),
     ]);
 
     renderStats(totalRev, pendingTotal, paidCount, chartData);
     renderChart(chartData, months);
     renderRecentPayments(paymentsResult.data);
-    renderSecretaryFeeSection(feeReport);
+    renderSecretaryFeeSection(feeReport, currentFeePct);
     renderFilesSection(filesResult.data, filesResult.count);
   } catch(e) {
     container.innerHTML = `<div class="p-8 text-rose-500">Erro: ${e.message}</div>`;
@@ -162,9 +164,17 @@ function renderRecentPayments(payments) {
     </div>`;
 }
 
-function renderSecretaryFeeSection(feeData) {
-  const total   = feeData.reduce((s, w) => s + (w.price * 0.1), 0);
-  const paid    = feeData.filter(w => w.fee_10_paid).reduce((s, w) => s + (w.price * 0.1), 0);
+function renderSecretaryFeeSection(feeData, defaultFeePct = 10) {
+  const calcFee = (w) => {
+    const pct = (w.fee_percentage !== undefined && w.fee_percentage !== null)
+      ? Number(w.fee_percentage)
+      : defaultFeePct;
+    const amount = (Number(w.price) || 0) * (pct / 100);
+    return { pct, amount };
+  };
+
+  const total   = feeData.reduce((s, w) => s + calcFee(w).amount, 0);
+  const paid    = feeData.filter(w => w.fee_10_paid).reduce((s, w) => s + calcFee(w).amount, 0);
   const pending = total - paid;
 
   // estado de filtro local
@@ -180,7 +190,7 @@ function renderSecretaryFeeSection(feeData) {
       ? `<tr><td colspan="4" class="px-6 py-12 text-center text-slate-400">Nenhum registro encontrado.</td></tr>`
       : filtered.map(w => {
           const student   = w.students?.name || '—';
-          const feeVal    = w.price * 0.1;
+          const { pct: feePct, amount: feeVal } = calcFee(w);
           const isPaid    = !!w.fee_10_paid;
           const isExempt  = w.user_id && w.academic_id && w.user_id === w.academic_id;
           const badgeCls  = isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700';
@@ -199,7 +209,7 @@ function renderSecretaryFeeSection(feeData) {
             <td class="px-6 py-4 text-sm font-medium text-slate-900 max-w-[220px] truncate">${w.title}</td>
             <td class="px-6 py-4">
               <span class="text-sm font-bold text-slate-800">${formatMoney(feeVal)}</span>
-              <span class="text-[10px] text-slate-400 ml-1">(10% de ${formatMoney(w.price)})</span>
+              <span class="text-[10px] text-slate-400 ml-1">(${feePct}% de ${formatMoney(w.price)})</span>
             </td>
             <td class="px-6 py-4">
               <div class="flex items-center gap-3">
@@ -222,9 +232,9 @@ function renderSecretaryFeeSection(feeData) {
           <div>
             <h3 class="text-lg font-bold flex items-center gap-2">
               <span class="material-symbols-outlined text-xl text-indigo-500">account_balance</span>
-              Taxa de Secretaria (10%)
+              Taxa de Secretaria
             </h3>
-            <p class="text-sm text-slate-500 mt-0.5">Controle dos repasses de 10% para a secretaria por trabalho.</p>
+            <p class="text-sm text-slate-500 mt-0.5">Controle dos repasses para a secretaria por trabalho.</p>
           </div>
           <div class="flex gap-4 flex-wrap">
             <div class="text-center">
@@ -253,7 +263,7 @@ function renderSecretaryFeeSection(feeData) {
             <thead><tr class="bg-slate-50/50 text-slate-500 uppercase text-[10px] tracking-widest font-bold">
               <th class="px-6 py-4">Aluno</th>
               <th class="px-6 py-4">Trabalho</th>
-              <th class="px-6 py-4">Taxa (10%)</th>
+              <th class="px-6 py-4">Taxa (%)</th>
               <th class="px-6 py-4">Status</th>
             </tr></thead>
             <tbody class="divide-y divide-slate-100" id="fee-table-body">${rows}</tbody>
@@ -273,9 +283,9 @@ function renderSecretaryFeeSection(feeData) {
         const idx = feeData.findIndex(w => w.id === workId);
         if (idx !== -1) feeData[idx].fee_10_paid = !currentPaid;
         const newPaid = !currentPaid;
-        // Recalcular totais
-        const newTotal   = feeData.reduce((s, w) => s + (w.price * 0.1), 0);
-        const newPaidSum = feeData.filter(w => w.fee_10_paid).reduce((s, w) => s + (w.price * 0.1), 0);
+        // Recalcular totais considerando o percentual de cada trabalho
+        const newTotal   = feeData.reduce((s, w) => s + calcFee(w).amount, 0);
+        const newPaidSum = feeData.filter(w => w.fee_10_paid).reduce((s, w) => s + calcFee(w).amount, 0);
         const newPending = newTotal - newPaidSum;
         showToast(newPaid ? 'Taxa marcada como paga!' : 'Taxa marcada como pendente.', 'success');
         render(activeFilter); // re-render com filtro atual

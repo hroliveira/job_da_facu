@@ -4,6 +4,7 @@ import { renderDashboard } from './src/views/dashboard.js';
 import { renderStudents } from './src/views/students.js';
 import { renderWorks } from './src/views/works.js';
 import { renderFinance } from './src/views/finance.js';
+import { renderProfile } from './src/views/profile.js';
 import { renderSettings } from './src/views/settings.js';
 import { renderTeam } from './src/views/team.js';
 
@@ -19,6 +20,7 @@ const views = {
   works:     renderWorks,
   finance:   renderFinance,
   team:      renderTeam,
+  profile:   renderProfile,
   settings:  renderSettings,
 };
 

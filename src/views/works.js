@@ -8,6 +8,7 @@ import { listFiles, uploadFile, deleteFile, getDownloadUrl } from '../services/f
 import { getKanbanColumns, getStatusBadgeHTML } from '../utils/statusHelpers.js';
 import { formatDate, getDeadlineLabel, getDeadlineColor } from '../utils/dateHelpers.js';
 import { formatMoney, loadingHTML, emptyHTML, inputClass, labelHTML, avatarHTML } from '../utils/uiHelpers.js';
+import { getSecretaryFeePercentage } from '../services/settingsService.js';
 
 let currentSearch = '';
 
@@ -15,6 +16,12 @@ export async function renderWorks(container) {
   const role = window.currentRole || 'admin';
   const isAcademico = role === 'academico';
   const canCreate = ['admin', 'secretaria', 'academico'].includes(role);
+
+  try {
+    window._cachedFeePercentage = await getSecretaryFeePercentage();
+  } catch (_) {
+    window._cachedFeePercentage = 10;
+  }
 
   container.innerHTML = `
     <div class="flex flex-col h-full">
@@ -219,10 +226,14 @@ function renderCard(w) {
         ${isFullyPaid ? '<div class="text-[10px] font-bold text-emerald-600 flex items-center gap-1"><span class="material-symbols-outlined text-sm">check_circle</span>Totalmente Pago</div>' : ''}
         ${isPartiallyPaid ? `<div class="text-[10px] font-bold text-amber-500 flex items-center gap-1"><span class="material-symbols-outlined text-sm">error</span>Pago: ${formatMoney(totalPaid)} / Falta: ${formatMoney(remaining)}</div>` : ''}
         ${!isFullyPaid && w.price > 0 && totalPaid === 0 ? `<div class="text-[10px] font-bold text-rose-500 flex items-center gap-1"><span class="material-symbols-outlined text-sm">warning</span>Pendente de Pagamento</div>` : ''}
-        ${w.price > 0 ? `<div class="text-[10px] font-bold flex items-center gap-1 ${w.fee_10_paid ? 'text-emerald-600' : 'text-amber-500'}">
-          <span class="material-symbols-outlined text-sm">${w.fee_10_paid ? 'account_balance' : 'account_balance'}</span>
-          Secretaria: ${formatMoney(w.price * 0.1)} — ${w.fee_10_paid ? (w.user_id && w.academic_id && w.user_id === w.academic_id ? 'Isento ✓' : 'Pago ✓') : 'Pendente'}
-        </div>` : ''}
+        ${w.price > 0 ? (() => {
+          const feePct = (w.fee_percentage !== undefined && w.fee_percentage !== null) ? Number(w.fee_percentage) : (window._cachedFeePercentage || 10);
+          const feeAmount = (Number(w.price) || 0) * (feePct / 100);
+          return `<div class="text-[10px] font-bold flex items-center gap-1 ${w.fee_10_paid ? 'text-emerald-600' : 'text-amber-500'}">
+            <span class="material-symbols-outlined text-sm">account_balance</span>
+            Secretaria (${feePct}%): ${formatMoney(feeAmount)} — ${w.fee_10_paid ? (w.user_id && w.academic_id && w.user_id === w.academic_id ? 'Isento ✓' : 'Pago ✓') : 'Pendente'}
+          </div>`;
+        })() : ''}
       </div>
     </div>`;
 }
@@ -255,7 +266,8 @@ window.openPaymentModalFromCard = async (workId) => {
     
     const workPrice = w.price || 0;
     const feePaid = w.fee_10_paid === true || w.fee_10_paid === 'true';
-    const feeAmount = workPrice * 0.1;
+    const feePct = (w.fee_percentage !== undefined && w.fee_percentage !== null) ? Number(w.fee_percentage) : (window._cachedFeePercentage || 10);
+    const feeAmount = workPrice * (feePct / 100);
     const isExempt = w.user_id && w.academic_id && w.user_id === w.academic_id;
 
     const loadPayments = async () => {
@@ -317,7 +329,7 @@ window.openPaymentModalFromCard = async (workId) => {
             <div class="flex items-center gap-3">
               <span class="material-symbols-outlined ${feeIconColor}">account_balance</span>
               <div>
-                <p class="text-xs font-bold text-slate-700">Taxa de Secretaria (10%)</p>
+                <p class="text-xs font-bold text-slate-700">Taxa de Secretaria (${feePct}%)</p>
                 <p class="text-lg font-bold ${feeTextClass}">${formatMoney(feeAmount)}</p>
                 <p class="text-[10px] text-slate-500 mt-0.5">Status: <strong>${feeLabel}</strong></p>
               </div>
@@ -812,14 +824,17 @@ window.viewWorkDetail = async function(id) {
         ${w.description ? `<div><p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Descrição</p><p class="text-sm text-slate-700 bg-slate-50 rounded-xl p-3">${w.description}</p></div>` : ''}
         ${w.observations ? `<div><p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Observações</p><p class="text-sm text-slate-700 bg-amber-50 border border-amber-100 rounded-xl p-3">${w.observations}</p></div>` : ''}
 
-        ${w.price > 0 ? `
-        <div>
-          <p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Taxa Secretaria (10%)</p>
-          <div class="flex items-center gap-2 px-3 py-2 rounded-xl ${w.fee_10_paid ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">
-            <span class="material-symbols-outlined text-base">account_balance</span>
-            <span class="text-sm font-semibold">${formatMoney(w.price * 0.1)} — ${w.fee_10_paid ? 'Pago ✓' : 'Pendente'}</span>
-          </div>
-        </div>` : ''}
+        ${w.price > 0 ? (() => {
+          const feePct = (w.fee_percentage !== undefined && w.fee_percentage !== null) ? Number(w.fee_percentage) : (window._cachedFeePercentage || 10);
+          const feeVal = (Number(w.price) || 0) * (feePct / 100);
+          return `<div>
+            <p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Taxa Secretaria (${feePct}%)</p>
+            <div class="flex items-center gap-2 px-3 py-2 rounded-xl ${w.fee_10_paid ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">
+              <span class="material-symbols-outlined text-base">account_balance</span>
+              <span class="text-sm font-semibold">${formatMoney(feeVal)} — ${w.fee_10_paid ? 'Pago ✓' : 'Pendente'}</span>
+            </div>
+          </div>`;
+        })() : ''}
       </div>`;
   } catch(e) {
     document.getElementById('modal-body').innerHTML = `<p class="text-rose-500">${e.message}</p>`;

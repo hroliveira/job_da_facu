@@ -6,6 +6,7 @@ import { getMyWorks } from '../services/workService.js';
 import { getStatusBadgeHTML } from '../utils/statusHelpers.js';
 import { formatDate, getDeadlineLabel, getDeadlineColor } from '../utils/dateHelpers.js';
 import { formatMoney, loadingHTML, emptyHTML, avatarHTML } from '../utils/uiHelpers.js';
+import { getSecretaryFeePercentage } from '../services/settingsService.js';
 
 const role     = () => window.currentRole   || 'aluno';
 const isAluno  = () => role() === 'aluno';
@@ -41,6 +42,11 @@ export async function renderMeusTrabalhos(container) {
 
   window._viewSearch = (q) => { loadMeusTrabalhos(q); };
   window.filterMeusTrabalhos = () => loadMeusTrabalhos();
+  try {
+    window._mtFeePct = await getSecretaryFeePercentage();
+  } catch (_) {
+    window._mtFeePct = 10;
+  }
   await loadMeusTrabalhos();
 }
 
@@ -84,6 +90,9 @@ function renderCards(works, wrapper) {
     const dlCls    = deadlineColorMap[dColor] || deadlineColorMap.slate;
 
     // Informações financeiras (acadêmico vê valor e comissão, aluno vê apenas valor)
+    const pct = (w.fee_percentage !== undefined && w.fee_percentage !== null) ? Number(w.fee_percentage) : (window._mtFeePct || 10);
+    const feeAmount = (Number(w.price) || 0) * (pct / 100);
+
     const financeRow = isAluno()
       ? (w.price > 0 ? `
           <div class="flex items-center justify-between text-sm">
@@ -96,8 +105,8 @@ function renderCards(works, wrapper) {
             <span class="font-bold text-slate-800">${formatMoney(w.price)}</span>
           </div>
           <div class="flex items-center justify-between text-sm">
-            <span class="text-slate-500">Comissão secretaria (10%)</span>
-            <span class="font-semibold text-indigo-600">${formatMoney(w.price * 0.1)}</span>
+            <span class="text-slate-500">Comissão secretaria (${pct}%)</span>
+            <span class="font-semibold text-indigo-600">${formatMoney(feeAmount)}</span>
           </div>` : '');
 
     const studentRow = !isAluno() ? `
